@@ -5,7 +5,7 @@ import { useLongPress } from '../hooks/useLongPress'
 import { useNow } from '../hooks/useNow'
 import { allowSleep, keepAwake } from '../lib/keepAwake'
 import type { Session } from '../lib/storage'
-import { type ExamEvent, elapsedMs, formatDuration, parseClock, qNo, replay, tryAppend, undo } from '../lib/timer'
+import { type ExamEvent, elapsedMs, formatDuration, parseClock, qNo, replay, tryAppend } from '../lib/timer'
 
 interface Props {
   session: Session
@@ -49,7 +49,8 @@ export function ExamScreen({ session, onChange, onEnd }: Props) {
     keepAwake()
     push({ type: 'skip', t: Date.now() })
   }
-  const onUndo = () => commit(undo(events))
+  // 기록은 지우지 않고 바로 전에 보던 문제로 이동만 한다
+  const onBack = () => push({ type: 'back', t: Date.now() })
   // 일시정지 중에는 화면이 꺼져도 되게 하고, 다시 시작하면 꺼짐 방지를 켠다
   const onPauseToggle = () => {
     if (state.pausedAt === null) {
@@ -73,7 +74,7 @@ export function ExamScreen({ session, onChange, onEnd }: Props) {
 
   const paused = state.pausedAt !== null
   const elapsed = elapsedMs(state, now) // 일시정지했던 시간은 빼고, 멈춘 동안은 그대로
-  const canUndo = !paused && undo(events) !== null
+  const canBack = !paused && state.trail.length > 0
   const reviewing = state.current === null
 
   return (
@@ -113,8 +114,8 @@ export function ExamScreen({ session, onChange, onEnd }: Props) {
 
       <div className="exam-controls">
         <div className="side-btns">
-          <button className="btn exam-btn" onClick={onUndo} disabled={!canUndo}>
-            되돌리기
+          <button className="btn exam-btn" onClick={onBack} disabled={!canBack}>
+            이전 문제
           </button>
           <button className="btn exam-btn" onClick={onSkip} disabled={reviewing || paused}>
             건너뛰기

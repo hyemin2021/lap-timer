@@ -2,9 +2,9 @@
  * 타이머 핵심 로직 (화면과 무관한 순수 함수만 모아둔 파일)
  *
  * 설계 요점: "이벤트 소싱"
- *  - 저장하는 것은 사용자의 입력 이벤트 목록(start / tap / skip / jump / end)과 그 시각(Date.now)뿐이다.
+ *  - 저장하는 것은 사용자의 입력 이벤트 목록(start / tap / skip / jump / back / pause / resume / end)과 그 시각(Date.now)뿐이다.
  *  - 현재 문제 번호, 각 문제 상태, 구간 로그는 이벤트를 처음부터 다시 재생(replay)해서 계산한다.
- *  - 그래서 되돌리기는 "마지막 이벤트 하나 삭제"로 끝나고, 이전 상태로 정확히 복원된다.
+ *  - [이전 문제]도 이벤트를 지우지 않고 'back' 이벤트를 더한다. 그래서 이미 푼 문제의 시간은 사라지지 않는다.
  *  - 시간은 모두 절대 시각의 차이로 계산하므로, 앱이 백그라운드에 있거나 화면이 꺼져도 오차가 없다.
  *
  * 문제 번호는 내부에서 0부터 센다(0 = 1번 문제). 화면에 보여줄 때만 +1 한다.
@@ -18,6 +18,9 @@ export const DEFAULT_DEBOUNCE_MS = 500
 
 /** 문항 수 미정 시험에서 [다음] 뒤 이 시간 안에 종료하면, 그 [다음]이 만든 빈 문제는 지운다 */
 export const PHANTOM_MS = 5000
+
+/** [이전 문제]로 떠날 때 이보다 짧게 본 문제는 지나친 것으로 보고, 그 시간을 도착한 문제에 넣는다 */
+export const GLANCE_MS = 3000
 
 export interface ExamConfig {
   name: string
@@ -42,6 +45,8 @@ export type ExamEvent =
   | { type: 'tap'; t: number }
   | { type: 'skip'; t: number }
   | { type: 'jump'; to: number; t: number }
+  /** [이전 문제]: 바로 전에 보던 문제로 돌아간다. 이미 기록된 시간과 완료 표시는 그대로 둔다 */
+  | { type: 'back'; t: number }
   /** reason: 'continue' = 끝난 시험을 다시 열면서 생긴 일시정지 (버튼 문구를 "이어서 풀기"로) */
   | { type: 'pause'; t: number; reason?: 'continue' }
   | { type: 'resume'; t: number }
@@ -78,6 +83,10 @@ export interface ExamState {
   pausedForContinue: boolean
   /** 문항 수를 정하지 않은 시험 (설정 없이 바로 시작). 넘길 때마다 문제가 하나씩 늘어난다 */
   open: boolean
+  /** 지나온 문제들 (마지막이 바로 전에 보던 문제). [이전 문제]가 하나씩 꺼내 쓴다 */
+  trail: number[]
+  /** 지금 문제에 [이전 문제]로 왔는지. 이때 건너뛰면 완료였던 문제도 보류로 바꾼다 */
+  cameBack: boolean
 }
 
 // ---------------------------------------------------------------------------
@@ -134,6 +143,8 @@ export function targetMs(config: ExamConfig): number {
 export function initialState(questionCount: number): ExamState {
   return {
     open: questionCount <= 0,
+    trail: [],
+    cameBack: false,
     pausedAt: null,
     pausedMs: 0,
     pausedForContinue: false,
@@ -190,12 +201,19 @@ function moveTo(s: ExamState, from: number): void {
   s.notice = q !== null && wrapped ? { kind: 'held', q } : null
 }
 
+/** 문제를 떠나 앞으로 갔을 때, [이전 문제]로 돌아올 수 있게 떠난 문제를 적어 둔다 */
+function leaveTrail(s: ExamState, from: number | null): void {
+  if (from !== null && from !== s.current) s.trail.push(from)
+  s.cameBack = false
+}
+
 /** 이벤트 하나를 적용한 새 상태를 돌려준다. (원본은 바꾸지 않음) */
 export function applyEvent(prev: ExamState, e: ExamEvent): ExamState {
   const s: ExamState = {
     ...prev,
     statuses: prev.statuses.slice(),
     segments: prev.segments.slice(),
+    trail: prev.trail.slice(),
   }
   if (s.endedAt !== null) return s // 종료 후 이벤트는 무시
 
@@ -215,14 +233,17 @@ export function applyEvent(prev: ExamState, e: ExamEvent): ExamState {
       const cur = s.current
       s.statuses[cur] = 'done'
       moveTo(s, cur)
+      leaveTrail(s, cur)
       return s
     }
     case 'skip': {
       if (s.startedAt === null || s.current === null || s.pausedAt !== null) return s
       closeSegment(s, e.t)
       const cur = s.current
-      if (s.statuses[cur] !== 'done') s.statuses[cur] = 'held'
+      // 완료한 문제는 그대로 두되, 잘못 눌러 [이전 문제]로 돌아온 경우는 보류로 바꿀 수 있게 한다
+      if (s.statuses[cur] !== 'done' || s.cameBack) s.statuses[cur] = 'held'
       moveTo(s, cur)
+      leaveTrail(s, cur)
       return s
     }
     case 'jump': {
@@ -232,7 +253,23 @@ export function applyEvent(prev: ExamState, e: ExamEvent): ExamState {
       if (s.current !== null && s.statuses[s.current] !== 'done') {
         s.statuses[s.current] = 'held'
       }
+      const from = s.current
       s.current = e.to
+      s.notice = null
+      leaveTrail(s, from)
+      return s
+    }
+    case 'back': {
+      const to = s.trail[s.trail.length - 1]
+      if (s.startedAt === null || s.pausedAt !== null || to === undefined) return s
+      s.trail.pop()
+      // 잠깐 지나친 문제면 구간을 닫지 않는다 → 그 시간은 도착한 문제에 들어간다
+      if (s.openSince !== null && e.t - s.openSince >= GLANCE_MS) {
+        closeSegment(s, e.t)
+        if (s.current !== null && s.statuses[s.current] !== 'done') s.statuses[s.current] = 'held'
+      }
+      s.current = to
+      s.cameBack = true
       s.notice = null
       return s
     }
@@ -283,6 +320,15 @@ export function applyEvent(prev: ExamState, e: ExamEvent): ExamState {
       if (cur !== null && s.statuses[cur] !== 'done' && s.segments.some((g) => g.q === cur)) {
         s.statuses[cur] = 'done'
       }
+      // 문항 수 미정 시험: [다음]이 만들었지만 풀지 않고 [이전 문제]로 떠난 빈 문제도 지운다
+      while (
+        s.open &&
+        s.statuses.length - 1 > (s.current ?? 0) &&
+        s.statuses[s.statuses.length - 1] === 'todo' &&
+        !s.segments.some((g) => g.q === s.statuses.length - 1)
+      ) {
+        s.statuses.pop()
+      }
       s.openSince = null
       s.endedAt = e.t
       s.notice = null
@@ -296,7 +342,7 @@ export function replay(questionCount: number, events: readonly ExamEvent[]): Exa
 }
 
 // ---------------------------------------------------------------------------
-// 입력 처리 (무시할 입력 거르기 + 되돌리기)
+// 입력 처리 (무시할 입력 거르기)
 // ---------------------------------------------------------------------------
 
 /**
@@ -318,6 +364,7 @@ export function tryAppend(
   if (e.type === 'resume' && state.pausedAt === null) return null
   // 일시정지 중에는 [계속]과 [종료]만 받는다
   if (state.pausedAt !== null && e.type !== 'resume' && e.type !== 'end') return null
+  if (e.type === 'back' && state.trail.length === 0) return null
   if (e.type === 'tap' || e.type === 'skip') {
     if (state.current === null) return null
   }
@@ -330,24 +377,6 @@ export function tryAppend(
     if (e.to === state.current || e.to < 0 || e.to >= state.statuses.length) return null
   }
   return [...events, e]
-}
-
-/**
- * 직전의 탭·건너뛰기·이동 하나를 취소한다.
- * - 'start'와 'end'는 되돌리지 않는다.
- * - 일시정지/계속은 되돌리기 대상이 아니다. 그 뒤에 있어도 건너뛰고 그 앞의 탭을 취소한다.
- *   (일시정지했던 시간은 그대로 일시정지로 남는다)
- * - 일시정지 중에는 되돌리지 않는다.
- */
-export function undo(events: readonly ExamEvent[]): ExamEvent[] | null {
-  const lastEvt = events[events.length - 1]
-  if (!lastEvt || lastEvt.type === 'end' || lastEvt.type === 'pause') return null
-  for (let i = events.length - 1; i >= 0; i--) {
-    const t = events[i].type
-    if (t === 'tap' || t === 'skip' || t === 'jump') return [...events.slice(0, i), ...events.slice(i + 1)]
-    if (t === 'start') return null
-  }
-  return null
 }
 
 /** 화면에 보여줄 경과 시간 = 지금 − 시작 − 일시정지했던 시간 (일시정지 중이면 멈춘 시각 기준) */

@@ -13,7 +13,6 @@ import {
   replay,
   summarize,
   tryAppend,
-  undo,
 } from './timer'
 
 const S = 1000
@@ -323,7 +322,7 @@ describe('일시정지', () => {
     expect(sum.questions[0].doneAt).toBe(20 * S) // 완료 시점도 일시정지 시간을 뺀다
   })
 
-  it('멈춘 동안에는 탭·건너뛰기·이동·되돌리기가 안 된다', () => {
+  it('멈춘 동안에는 탭·건너뛰기·이동·이전 문제가 안 된다', () => {
     const c = cfg(3)
     const base = run(c, [
       { type: 'start', t: 0 },
@@ -334,23 +333,8 @@ describe('일시정지', () => {
     expect(tryAppend(c, base, { type: 'skip', t: 20 * S })).toBeNull()
     expect(tryAppend(c, base, { type: 'jump', to: 2, t: 20 * S })).toBeNull()
     expect(tryAppend(c, base, { type: 'pause', t: 20 * S })).toBeNull()
-    expect(undo(base)).toBeNull()
+    expect(tryAppend(c, base, { type: 'back', t: 20 * S })).toBeNull()
     expect(tryAppend(c, base, { type: 'end', t: 20 * S })).not.toBeNull()
-  })
-
-  it('계속한 뒤 되돌리기는 일시정지 앞의 탭을 취소한다', () => {
-    const c = cfg(3)
-    const ev = run(c, [
-      { type: 'start', t: 0 },
-      { type: 'tap', t: 10 * S },
-      { type: 'pause', t: 20 * S },
-      { type: 'resume', t: 50 * S },
-    ])
-    const after = undo(ev)!
-    expect(after.map((e) => e.type)).toEqual(['start', 'pause', 'resume'])
-    const s = replay(3, after)
-    expect(s.current).toBe(0)
-    expect(s.pausedMs).toBe(30 * S)
   })
 
   it('일시정지 중에 종료해도 그 시간은 일시정지로 센다', () => {
@@ -464,42 +448,95 @@ describe('이어풀기 (끝난 시험 다시 열기)', () => {
   })
 })
 
-describe('되돌리기', () => {
-  it('직전 이벤트를 취소하면 이전 상태와 정확히 같다', () => {
-    const c = cfg(4)
-    const base = run(c, [
-      { type: 'start', t: 0 },
-      { type: 'tap', t: 10 * S },
-      { type: 'skip', t: 20 * S },
-    ])
-    const before = replay(4, base)
-    for (const e of [
-      { type: 'tap', t: 30 * S },
-      { type: 'skip', t: 30 * S },
-      { type: 'jump', to: 0, t: 30 * S },
-    ] as ExamEvent[]) {
-      const after = tryAppend(c, base, e)!
-      expect(after).not.toBeNull()
-      expect(replay(4, undo(after)!)).toEqual(before)
-    }
+describe('이전 문제', () => {
+  // 1번 보류(20초) → 2번(60초) → 3번(50초) → 4번 1초 → [이전 문제] 3번 → 1번(40초)
+  const scenario: ExamEvent[] = [
+    { type: 'start', t: 0 },
+    { type: 'skip', t: 20 * S },
+    { type: 'tap', t: 80 * S },
+    { type: 'tap', t: 130 * S },
+    { type: 'back', t: 130.5 * S },
+    { type: 'back', t: 131 * S },
+    { type: 'back', t: 131.5 * S },
+    { type: 'tap', t: 170 * S },
+  ]
+
+  it('건너뛴 문제로 돌아가도 그사이 푼 문제의 시간이 그대로 남는다', () => {
+    const c = cfg(5)
+    const ev = run(c, scenario)
+    const s = replay(5, ev)
+    expect(s.statuses).toEqual(['done', 'done', 'done', 'todo', 'todo'])
+    expect(s.current).toBe(3) // 이미 푼 2·3번은 건너뛰고 4번으로
+    const sum = summarize(c, [...ev, { type: 'end', t: 180 * S }])
+    expect(sum.questions.map((q) => q.ms / S)).toEqual([60, 60, 50, 10, 0])
+    expect(sum.totalMs).toBe(180 * S)
   })
 
-  it('보류 자동 이동도 되돌리면 원래 문제로', () => {
-    const c = cfg(2)
+  it('문항표로 돌아가도 결과가 같다', () => {
+    const c = cfg(5)
+    const ev = run(c, [...scenario.slice(0, 4), { type: 'jump', to: 0, t: 130 * S }, { type: 'tap', t: 170 * S }])
+    expect(summarize(c, ev, 180 * S).questions.map((q) => q.ms / S)).toEqual([60, 60, 50, 10, 0])
+  })
+
+  it('문항 수 미정 시험도 같고, 지나친 빈 문제는 남지 않는다', () => {
+    const open = cfg(0, { mode: 'timer', limitMinutes: 0 })
+    const ev = run(open, [...scenario.slice(0, -1), { type: 'end', t: 170 * S }])
+    expect(summarize(open, ev).questions.map((q) => q.ms / S)).toEqual([60, 60, 50])
+  })
+
+  it('[이전 문제]로 떠난 문제도 3초 이상 봤으면 그 시간이 남는다', () => {
+    const c = cfg(3)
     const ev = run(c, [
       { type: 'start', t: 0 },
-      { type: 'skip', t: 10 * S },
-      { type: 'tap', t: 20 * S },
+      { type: 'tap', t: 10 * S },
+      { type: 'back', t: 25 * S }, // 2번을 15초 봄
+      { type: 'tap', t: 30 * S },
     ])
-    expect(replay(2, ev).current).toBe(0)
-    expect(replay(2, undo(ev)!).current).toBe(1)
-    expect(replay(2, undo(ev)!).statuses).toEqual(['held', 'todo'])
+    const s = replay(3, ev)
+    expect(s.statuses).toEqual(['done', 'held', 'todo'])
+    expect(s.current).toBe(1)
+    expect(summarize(c, ev, 30 * S).questions.map((q) => q.ms / S)).toEqual([15, 15, 0])
   })
 
-  it('시작과 종료는 되돌리지 않는다', () => {
-    expect(undo([{ type: 'start', t: 0 }])).toBeNull()
-    expect(undo([{ type: 'start', t: 0 }, { type: 'end', t: 5 }])).toBeNull()
-    expect(undo([])).toBeNull()
+  it('[다음]을 잘못 눌렀으면 돌아와서 건너뛰기(보류)로 바꿀 수 있다', () => {
+    const c = cfg(3)
+    const ev = run(c, [
+      { type: 'start', t: 0 },
+      { type: 'tap', t: 10 * S },
+      { type: 'back', t: 11 * S },
+      { type: 'skip', t: 12 * S },
+    ])
+    expect(replay(3, ev).statuses).toEqual(['held', 'todo', 'todo'])
+    expect(summarize(c, ev, 12 * S).questions[0].ms).toBe(12 * S)
+  })
+
+  it('모두 완료한 뒤(검토 중)에도 마지막 문제로 돌아갈 수 있다', () => {
+    const c = cfg(1)
+    const ev = run(c, [
+      { type: 'start', t: 0 },
+      { type: 'tap', t: 10 * S },
+      { type: 'back', t: 20 * S },
+    ])
+    expect(replay(1, ev).current).toBe(0)
+    expect(summarize(c, ev, 30 * S)).toMatchObject({ reviewMs: 10 * S, doneCount: 1 })
+  })
+
+  it('일시정지 시간은 어느 문제에도 들어가지 않는다', () => {
+    const c = cfg(3)
+    const ev = run(c, [
+      { type: 'start', t: 0 },
+      { type: 'tap', t: 10 * S },
+      { type: 'pause', t: 20 * S },
+      { type: 'resume', t: 50 * S },
+      { type: 'back', t: 51 * S },
+    ])
+    const sum = summarize(c, ev, 60 * S)
+    expect(sum.questions.map((q) => q.ms / S)).toEqual([20, 10, 0])
+    expect(sum.pausedMs).toBe(30 * S)
+  })
+
+  it('돌아갈 문제가 없으면 무시한다', () => {
+    expect(tryAppend(cfg(3), [{ type: 'start', t: 0 }], { type: 'back', t: 5 * S })).toBeNull()
   })
 })
 
