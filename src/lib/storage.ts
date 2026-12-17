@@ -10,6 +10,8 @@ export interface Session {
   id: string
   config: ExamConfig
   events: ExamEvent[]
+  /** 복기에서 틀렸다고 체크한 문제들 (0부터). 예전 기록에는 없다 */
+  wrong?: number[]
 }
 
 export interface Preset {
@@ -75,6 +77,10 @@ export const loadHistory = () => read<Session[]>(KEY_HISTORY, []).map(normalizeS
 export function addHistory(s: Session): void {
   const list = loadHistory().filter((x) => x.id !== s.id)
   write(KEY_HISTORY, [s, ...list].slice(0, HISTORY_LIMIT))
+}
+/** 이미 있는 기록의 내용만 바꾼다 (목록에서의 순서는 그대로) */
+export function updateHistory(s: Session): void {
+  write(KEY_HISTORY, loadHistory().map((x) => (x.id === s.id ? s : x)))
 }
 export function deleteHistory(id: string): void {
   write(KEY_HISTORY, loadHistory().filter((x) => x.id !== id))

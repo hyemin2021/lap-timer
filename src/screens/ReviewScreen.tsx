@@ -7,13 +7,15 @@ interface Props {
   session: Session
   onHome: () => void
   onDelete: () => void
+  /** 틀린 문제 체크가 바뀌면 호출 (바로 저장용) */
+  onWrongChange: (wrong: number[]) => void
   /** 끝난 시험을 이어서 풀기 */
   onContinue: () => void
 }
 
 type SortKey = 'q' | 'ms'
 
-export function ReviewScreen({ session, onHome, onDelete, onContinue }: Props) {
+export function ReviewScreen({ session, onHome, onDelete, onWrongChange, onContinue }: Props) {
   const { config, events } = session
   const sum = useMemo(() => summarize(config, events), [config, events])
   const [sort, setSort] = useState<SortKey>('q')
@@ -28,6 +30,10 @@ export function ReviewScreen({ session, onHome, onDelete, onContinue }: Props) {
   const hasTarget = Number.isFinite(sum.targetMs)
   const open = config.questionCount <= 0
   const startedAt = events[0]?.t
+  // 이어풀기로 문제 수가 줄었을 수 있으니, 지금 표에 있는 문제만 센다
+  const wrong = new Set((session.wrong ?? []).filter((q) => q < sum.questions.length))
+  const toggleWrong = (q: number) =>
+    onWrongChange(wrong.has(q) ? [...wrong].filter((x) => x !== q) : [...wrong, q].sort((a, b) => a - b))
 
   return (
     <main className="review">
@@ -109,13 +115,14 @@ export function ReviewScreen({ session, onHome, onDelete, onContinue }: Props) {
               {/* 목표를 직접 설정했을 때만 목표 대비 표시 */}
               {sum.targetIsCustom && <th>목표 대비</th>}
               <th>완료 시점</th>
+              <th className="wrong-col">틀린 문제{wrong.size > 0 && ` ${wrong.size}`}</th>
             </tr>
           </thead>
           <tbody>
             {rows.map((r) => {
               const diff = r.ms - sum.targetMs
               return (
-                <tr key={r.q} className={r.status !== 'done' ? 'undone' : ''}>
+                <tr key={r.q} className={`${r.status !== 'done' ? 'undone' : ''} ${wrong.has(r.q) ? 'wrong' : ''}`}>
                   <td>
                     {qNo(config, r.q)}
                     {r.status === 'held' && <em> 보류</em>}
@@ -129,6 +136,16 @@ export function ReviewScreen({ session, onHome, onDelete, onContinue }: Props) {
                     </td>
                   )}
                   <td className="muted-cell">{r.doneAt !== null ? formatDuration(r.doneAt) : '—'}</td>
+                  <td className="wrong-col">
+                    <label className="wrong-check">
+                      <input
+                        type="checkbox"
+                        checked={wrong.has(r.q)}
+                        onChange={() => toggleWrong(r.q)}
+                        aria-label={`${qNo(config, r.q)}번 틀림`}
+                      />
+                    </label>
+                  </td>
                 </tr>
               )
             })}
@@ -138,7 +155,7 @@ export function ReviewScreen({ session, onHome, onDelete, onContinue }: Props) {
 
       <section className="card">
         <h2>문제별 소요 시간</h2>
-        <BarChart questions={sum.questions} targetMs={sum.targetMs} first={qNo(config, 0)} />
+        <BarChart questions={sum.questions} targetMs={sum.targetMs} first={qNo(config, 0)} wrong={wrong} />
       </section>
 
       <div className="actions">

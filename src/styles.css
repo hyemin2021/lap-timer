@@ -13,6 +13,7 @@
   --held: #ff8a4c;
   --bad: #ff6b6b;
   --good: #4ade80;
+  --wrong: #6cb4ff;
   color-scheme: dark;
   font-family: 'Pretendard Variable', 'Pretendard', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR',
     sans-serif;
@@ -615,6 +616,9 @@ h2 {
 .sw.over {
   background: var(--bar-over);
 }
+.sw.wrong {
+  background: var(--wrong);
+}
 .sw.target {
   height: 0;
   border-top: 2px dashed var(--target);
@@ -645,6 +649,9 @@ h2 {
 }
 .chart .bar.over {
   fill: var(--bar-over);
+}
+.chart .bar.wrong {
+  fill: var(--wrong);
 }
 .chart .bar.sel {
   stroke: var(--ink);
@@ -841,6 +848,34 @@ h2 {
 }
 .qtable td.muted-cell {
   color: var(--ink-2);
+}
+/* 틀린 문제: 파란 글씨 + 옅은 파란 바탕. 목표 초과(빨강)·보류(주황) 표시는 그대로 둔다 */
+.qtable tr.wrong td:not(.bad) {
+  color: var(--wrong);
+}
+.qtable tr.wrong td {
+  background: rgb(108 180 255 / 0.1);
+}
+.qtable .wrong-col {
+  text-align: center;
+  white-space: nowrap;
+}
+.qtable td.wrong-col {
+  padding: 0;
+}
+/* 칸 전체를 눌러도 체크되게 */
+.wrong-check {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  cursor: pointer;
+}
+.wrong-check input {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--wrong);
 }
 .intro-footer {
   margin-top: auto;

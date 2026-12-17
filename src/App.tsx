@@ -14,6 +14,7 @@ import {
   saveActive,
   saveLastConfig,
   QUICK_CONFIG,
+  updateHistory,
 } from './lib/storage'
 import { type ExamConfig, continueAfterEnd } from './lib/timer'
 import { keepAwake } from './lib/keepAwake'
@@ -85,6 +86,11 @@ export default function App() {
         <ReviewScreen
           session={view.session}
           onHome={home}
+          onWrongChange={(wrong) => {
+            const session = { ...view.session, wrong }
+            updateHistory(session)
+            setView({ kind: 'review', session })
+          }}
           onDelete={() => {
             deleteHistory(view.session.id)
             home()
