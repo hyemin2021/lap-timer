@@ -563,6 +563,47 @@ describe('이전 문제', () => {
     expect(sum.pausedMs).toBe(30 * S)
   })
 
+  describe('돌아온 뒤 [다음]', () => {
+    const back = (t: number): ExamEvent => ({ type: 'back', t: t * S, walk: true })
+    const tap = (t: number): ExamEvent => ({ type: 'tap', t: t * S })
+    // 1·2·3번을 풀고 4번에서 [이전 문제] 세 번 → 1번
+    const toFirst: ExamEvent[] = [{ type: 'start', t: 0 }, tap(10), tap(20), tap(30), back(40), back(50), back(60)]
+    const path = (n: number, base: ExamEvent[], more: ExamEvent[]) =>
+      more.map((_, i) => replay(n, run(cfg(n), [...base, ...more.slice(0, i + 1)])).current)
+
+    it('이미 푼 문제도 번호 순서대로 1 → 2 → 3 → 4 → 5', () => {
+      expect(path(6, toFirst, [tap(70), tap(80), tap(90), tap(100)])).toEqual([1, 2, 3, 4])
+      expect(path(0, toFirst, [tap(70), tap(80), tap(90), tap(100)])).toEqual([1, 2, 3, 4]) // 문항 수 미정
+    })
+
+    it('중간에 다시 [이전 문제]를 눌러도 순서대로', () => {
+      expect(path(6, toFirst, [tap(70), back(80), tap(90), tap(100), tap(110)])).toEqual([1, 0, 1, 2, 3])
+    })
+
+    it('건너뛴 문제로 돌아왔을 때도 다음 번호로', () => {
+      const base: ExamEvent[] = [{ type: 'start', t: 0 }, { type: 'skip', t: 10 * S }, tap(20), tap(30), back(40), back(50), back(60)]
+      expect(path(6, base, [tap(70), tap(80), tap(90), tap(100)])).toEqual([1, 2, 3, 4])
+    })
+
+    it('본 만큼 각 문제에 더해지고, 3초 안에 지나친 문제의 시간은 도착한 문제로', () => {
+      const c = cfg(6)
+      const slow = run(c, [...toFirst, tap(70), tap(80), tap(90)])
+      expect(summarize(c, slow, 95 * S).questions.map((q) => q.ms / S)).toEqual([20, 30, 30, 15, 0, 0])
+      const fast = run(c, [...toFirst, tap(70), tap(71), tap(72)])
+      expect(summarize(c, fast, 80 * S).questions.map((q) => q.ms / S)).toEqual([20, 20, 20, 20, 0, 0])
+    })
+
+    it('모두 완료한 뒤 돌아와도 끝까지 가면 다시 검토 중', () => {
+      const base: ExamEvent[] = [{ type: 'start', t: 0 }, tap(10), tap(20), back(30), back(40)]
+      expect(path(2, base, [tap(50), tap(60)])).toEqual([1, null])
+    })
+
+    it('walk 표시가 없는 예전 기록은 예전 규칙 그대로 재생된다', () => {
+      const old = toFirst.map((e): ExamEvent => (e.type === 'back' ? { type: 'back', t: e.t } : e))
+      expect(path(6, old, [tap(70)])).toEqual([3])
+    })
+  })
+
   it('돌아갈 문제가 없으면 무시한다', () => {
     expect(tryAppend(cfg(3), [{ type: 'start', t: 0 }], { type: 'back', t: 5 * S })).toBeNull()
   })

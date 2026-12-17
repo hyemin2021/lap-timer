@@ -46,7 +46,8 @@ export type ExamEvent =
   | { type: 'skip'; t: number }
   | { type: 'jump'; to: number; t: number }
   /** [이전 문제]: 바로 전에 보던 문제로 돌아간다. 이미 기록된 시간과 완료 표시는 그대로 둔다 */
-  | { type: 'back'; t: number }
+  /** walk: 돌아온 뒤 [다음]이 번호 순서대로 가는 새 규칙. 이 표시가 없는 예전 기록은 예전 규칙으로 재생한다 */
+  | { type: 'back'; t: number; walk?: true }
   /** reason: 'continue' = 끝난 시험을 다시 열면서 생긴 일시정지 (버튼 문구를 "이어서 풀기"로) */
   | { type: 'pause'; t: number; reason?: 'continue' }
   | { type: 'resume'; t: number }
@@ -87,6 +88,8 @@ export interface ExamState {
   trail: number[]
   /** 지금 문제에 [이전 문제]로 왔는지. 이때 건너뛰면 완료였던 문제도 보류로 바꾼다 */
   cameBack: boolean
+  /** [이전 문제]를 누르기 시작한 문제. 여기에 다시 닿을 때까지 [다음]·[건너뛰기]는 바로 다음 번호로 간다 */
+  walkUntil: number | null
 }
 
 // ---------------------------------------------------------------------------
@@ -145,6 +148,7 @@ export function initialState(questionCount: number): ExamState {
     open: questionCount <= 0,
     trail: [],
     cameBack: false,
+    walkUntil: null,
     pausedAt: null,
     pausedMs: 0,
     pausedForContinue: false,
@@ -185,6 +189,14 @@ function closeSegment(s: ExamState, t: number): void {
 }
 
 function moveTo(s: ExamState, from: number): void {
+  // [이전 문제]로 돌아온 상태: 이미 푼 문제도 건너뛰지 않고 번호 순서대로 간다
+  if (s.walkUntil !== null && from < s.walkUntil && from + 1 < s.statuses.length) {
+    s.current = from + 1
+    s.notice = null
+    if (s.current >= s.walkUntil) s.walkUntil = null
+    return
+  }
+  s.walkUntil = null
   if (s.open) {
     // 뒤쪽에 아직 안 끝낸 문제가 있으면 거기로, 없으면 새 문제를 하나 만든다
     let q = s.statuses.findIndex((st, i) => i > from && st !== 'done')
@@ -229,8 +241,11 @@ export function applyEvent(prev: ExamState, e: ExamEvent): ExamState {
     }
     case 'tap': {
       if (s.startedAt === null || s.current === null || s.pausedAt !== null) return s
-      closeSegment(s, e.t)
       const cur = s.current
+      // 돌아왔다가 이미 푼 문제를 잠깐 지나치는 중이면 그 시간은 도착한 문제에 넣는다 ([이전 문제]와 같은 규칙)
+      const passing =
+        s.walkUntil !== null && s.statuses[cur] === 'done' && s.openSince !== null && e.t - s.openSince < GLANCE_MS
+      if (!passing) closeSegment(s, e.t)
       s.statuses[cur] = 'done'
       moveTo(s, cur)
       leaveTrail(s, cur)
@@ -255,6 +270,7 @@ export function applyEvent(prev: ExamState, e: ExamEvent): ExamState {
       }
       const from = s.current
       s.current = e.to
+      s.walkUntil = null
       s.notice = null
       leaveTrail(s, from)
       return s
@@ -263,6 +279,7 @@ export function applyEvent(prev: ExamState, e: ExamEvent): ExamState {
       const to = s.trail[s.trail.length - 1]
       if (s.startedAt === null || s.pausedAt !== null || to === undefined) return s
       s.trail.pop()
+      if (e.walk) s.walkUntil = Math.max(s.walkUntil ?? 0, s.current ?? s.statuses.length)
       // 잠깐 지나친 문제면 구간을 닫지 않는다 → 그 시간은 도착한 문제에 들어간다
       if (s.openSince !== null && e.t - s.openSince >= GLANCE_MS) {
         closeSegment(s, e.t)

@@ -51,7 +51,7 @@ export function ExamScreen({ session, onChange, onEnd }: Props) {
     push({ type: 'skip', t: Date.now() })
   }
   // 기록은 지우지 않고 바로 전에 보던 문제로 이동만 한다
-  const onBack = () => push({ type: 'back', t: Date.now() })
+  const onBack = () => push({ type: 'back', t: Date.now(), walk: true })
   // 일시정지 중에는 화면이 꺼져도 되게 하고, 다시 시작하면 꺼짐 방지를 켠다
   const onPauseToggle = () => {
     if (state.pausedAt === null) {
