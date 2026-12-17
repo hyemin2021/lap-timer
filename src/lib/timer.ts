@@ -386,6 +386,16 @@ export function elapsedMs(state: ExamState, now: number): number {
   return Math.max(0, until - state.startedAt - state.pausedMs)
 }
 
+/**
+ * 지금 문제를 푼 시간 (예전에 보다가 돌아온 문제면 그때 시간도 합친다 → 복기 표의 소요와 같은 값).
+ * 일시정지 중이면 멈춘 값 그대로, 검토 중(지금 문제 없음)이면 null.
+ */
+export function currentQuestionMs(state: ExamState, now: number): number | null {
+  if (state.current === null) return null
+  const before = state.segments.reduce((a, g) => (g.q === state.current ? a + g.end - g.start : a), 0)
+  return before + (state.openSince === null ? 0 : Math.max(0, now - state.openSince))
+}
+
 // ---------------------------------------------------------------------------
 // 복기용 요약
 // ---------------------------------------------------------------------------

@@ -330,7 +330,7 @@ h2 {
   padding: 8px 12px;
 }
 .clock {
-  width: min(78vw, 42vh, 400px);
+  width: min(78vw, 37vh, 400px);
   height: auto;
   filter: drop-shadow(0 4px 10px rgb(0 0 0 / 0.15));
 }
@@ -778,7 +778,7 @@ h2 {
 
 /* 스톱워치: 진한 원 + 흰 숫자 */
 .stopwatch-circle {
-  width: min(70vw, 40vh, 320px);
+  width: min(70vw, 36vh, 320px);
   aspect-ratio: 1;
   border-radius: 50%;
   background: var(--card);
@@ -1003,7 +1003,29 @@ h2 {
 /* ===== 일시정지 ===== */
 .exam-center {
   flex-direction: column;
-  gap: 14px;
+  gap: 8px;
+}
+/* 현재 문제 시간: 체크했을 때만 숫자가 보인다 */
+.q-time {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 32px;
+  padding: 0 10px;
+  font-size: 0.85rem;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.q-time input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.q-time strong {
+  font-size: 1rem;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
 }
 .pause-btn {
   display: inline-flex;

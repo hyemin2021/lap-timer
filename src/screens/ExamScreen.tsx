@@ -4,8 +4,8 @@ import { OmrGrid } from '../components/OmrGrid'
 import { useLongPress } from '../hooks/useLongPress'
 import { useNow } from '../hooks/useNow'
 import { allowSleep, keepAwake } from '../lib/keepAwake'
-import type { Session } from '../lib/storage'
-import { type ExamEvent, elapsedMs, formatDuration, parseClock, qNo, replay, tryAppend } from '../lib/timer'
+import { type Session, loadShowQuestionTime, saveShowQuestionTime } from '../lib/storage'
+import { type ExamEvent, currentQuestionMs, elapsedMs, formatDuration, parseClock, qNo, replay, tryAppend } from '../lib/timer'
 
 interface Props {
   session: Session
@@ -19,6 +19,7 @@ export function ExamScreen({ session, onChange, onEnd }: Props) {
   const [events, setEvents] = useState<ExamEvent[]>(session.events)
   const [gridOpen, setGridOpen] = useState(false)
   const [confirmEnd, setConfirmEnd] = useState(false)
+  const [showQTime, setShowQTime] = useState(loadShowQuestionTime)
   const state = useMemo(() => replay(config.questionCount, events), [config.questionCount, events])
 
   const now = useNow(250)
@@ -74,6 +75,7 @@ export function ExamScreen({ session, onChange, onEnd }: Props) {
 
   const paused = state.pausedAt !== null
   const elapsed = elapsedMs(state, now) // 일시정지했던 시간은 빼고, 멈춘 동안은 그대로
+  const qMs = currentQuestionMs(state, now)
   const canBack = !paused && state.trail.length > 0
   const reviewing = state.current === null
 
@@ -104,6 +106,18 @@ export function ExamScreen({ session, onChange, onEnd }: Props) {
             <span className="stopwatch-label">경과</span>
           </div>
         )}
+        <label className="q-time">
+          <input
+            type="checkbox"
+            checked={showQTime}
+            onChange={(e) => {
+              setShowQTime(e.target.checked)
+              saveShowQuestionTime(e.target.checked)
+            }}
+          />
+          현재 문제 시간
+          {showQTime && <strong>{qMs === null ? '—' : formatDuration(qMs)}</strong>}
+        </label>
         <button className={`pause-btn ${paused ? 'on' : ''}`} onClick={onPauseToggle} aria-pressed={paused}>
           <svg viewBox="0 0 24 24" aria-hidden="true">
             {paused ? <path d="M8 5 L19 12 L8 19 Z" /> : <path d="M7 5 h3.5 v14 H7 Z M13.5 5 H17 v14 h-3.5 Z" />}

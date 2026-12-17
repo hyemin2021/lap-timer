@@ -3,6 +3,7 @@ import {
   type ExamConfig,
   type ExamEvent,
   continueAfterEnd,
+  currentQuestionMs,
   elapsedMs,
   formatDuration,
   formatRemaining,
@@ -445,6 +446,33 @@ describe('이어풀기 (끝난 시험 다시 열기)', () => {
     const s = replay(0, continueAfterEnd(ended)!)
     expect(s.current).toBe(1)
     expect(s.statuses).toEqual(['done', 'todo'])
+  })
+})
+
+describe('현재 문제 시간', () => {
+  const c = cfg(3)
+  const ev = run(c, [
+    { type: 'start', t: 0 },
+    { type: 'skip', t: 20 * S },
+    { type: 'tap', t: 80 * S },
+    { type: 'jump', to: 0, t: 90 * S },
+  ])
+
+  it('돌아온 문제는 전에 본 시간까지 합치고, 복기 표와 같은 값이다', () => {
+    expect(currentQuestionMs(replay(3, ev), 100 * S)).toBe(30 * S)
+    expect(summarize(c, ev, 100 * S).questions[0].ms).toBe(30 * S)
+  })
+
+  it('다음 문제로 가면 0부터, 일시정지 중에는 멈춘다', () => {
+    const next = run(c, ev.slice(0, 2))
+    expect(currentQuestionMs(replay(3, next), 20 * S)).toBe(0)
+    const paused = run(c, [...next, { type: 'pause', t: 35 * S }])
+    expect(currentQuestionMs(replay(3, paused), 999 * S)).toBe(15 * S)
+  })
+
+  it('검토 중에는 없다', () => {
+    const one = cfg(1)
+    expect(currentQuestionMs(replay(1, run(one, [{ type: 'start', t: 0 }, { type: 'tap', t: 9 * S }])), 10 * S)).toBeNull()
   })
 })
 

@@ -24,6 +24,7 @@ const KEY_HISTORY = 'laptimer.history'
 const KEY_PRESETS = 'laptimer.presets'
 const KEY_LAST_CONFIG = 'laptimer.lastConfig'
 const KEY_QUICK_START = 'laptimer.quickStart'
+const KEY_SHOW_QUESTION_TIME = 'laptimer.showQuestionTime'
 const HISTORY_LIMIT = 50
 
 function read<T>(key: string, fallback: T): T {
@@ -94,6 +95,10 @@ export const saveLastConfig = (c: ExamConfig) => write(KEY_LAST_CONFIG, c)
 
 export const loadQuickStart = () => read<boolean>(KEY_QUICK_START, false)
 export const saveQuickStart = (v: boolean) => write(KEY_QUICK_START, v)
+
+/** 시험 중 [현재 문제 시간] 표시 여부 (기본 끔) */
+export const loadShowQuestionTime = () => read<boolean>(KEY_SHOW_QUESTION_TIME, false)
+export const saveShowQuestionTime = (v: boolean) => write(KEY_SHOW_QUESTION_TIME, v)
 
 /** 설정 없이 바로 시작할 때 쓰는 설정: 이름·문항 수·제한시간 없음, 스톱워치 */
 export const QUICK_CONFIG: ExamConfig = {
